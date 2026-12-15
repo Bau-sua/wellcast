@@ -3,7 +3,11 @@ import pandas as pd
 import pytest
 
 from frp.backtest import NaiveLastValue, run_backtest
-from frp.intervals import add_prediction_intervals, evaluate_intervals
+from frp.intervals import (
+    add_prediction_intervals,
+    evaluate_intervals,
+    intervals_for_forecast,
+)
 from frp.synthetic import SyntheticConfig, generate_well_history
 
 
@@ -102,6 +106,30 @@ def test_evaluate_intervals_known_values() -> None:
     # Misses by 10 with alpha=0.2: winkler = 20 + (2/0.2)*10 = 120 each.
     assert row["mean_winkler"] == pytest.approx((20.0 + 120.0 + 120.0 + 20.0) / 4)
     assert row["mean_width_rel"] == pytest.approx(20.0 / 51.25)
+
+
+def test_intervals_for_forecast_known_quantiles() -> None:
+    future = pd.DataFrame(
+        {
+            "forecast_date": pd.date_range("2024-01-02", periods=2, freq="D"),
+            "horizon": [1, 2],
+            "y_pred": [100.0, 100.0],
+        }
+    )
+    calibration = pd.DataFrame(
+        {
+            "horizon": [1, 1, 1, 2, 2, 2],
+            "residual": [-10.0, 0.0, 10.0, -20.0, 0.0, 20.0],
+        }
+    )
+    out = intervals_for_forecast(future, calibration, levels=(0.8,))
+    row1, row2 = out.iloc[0], out.iloc[1]
+    lo1, hi1 = np.quantile([-10.0, 0.0, 10.0], [0.1, 0.9])
+    lo2, hi2 = np.quantile([-20.0, 0.0, 20.0], [0.1, 0.9])
+    assert row1["lower_80"] == pytest.approx(100.0 + lo1)
+    assert row1["upper_80"] == pytest.approx(100.0 + hi1)
+    assert row2["lower_80"] == pytest.approx(100.0 + lo2)
+    assert row2["upper_80"] == pytest.approx(100.0 + hi2)
 
 
 def test_validation_errors() -> None:

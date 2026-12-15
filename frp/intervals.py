@@ -145,6 +145,54 @@ def add_prediction_intervals(
     ).reset_index(drop=True)
 
 
+def intervals_for_forecast(
+    future: pd.DataFrame,
+    calibration: pd.DataFrame,
+    levels: tuple[float, ...] = (0.8, 0.95),
+) -> pd.DataFrame:
+    """Attach calibrated bounds to a future (not yet realised) forecast.
+
+    ``future`` needs ``forecast_date``, ``horizon`` and ``y_pred``;
+    ``calibration`` needs ``horizon`` and ``residual`` (``y_true - y_pred``
+    from already-realised backtest rows -- filtering to realised rows is
+    the caller's responsibility, exactly as with origin dates in
+    :func:`add_prediction_intervals`). Bounds are empirical residual
+    quantiles per horizon, lower-clipped at 0, added as
+    ``lower_80``/``upper_80``/``lower_95``/``upper_95`` columns. Horizons
+    with fewer than 2 calibration residuals get NaN bounds.
+    """
+    for level in levels:
+        if not 0.0 < level < 1.0:
+            raise ValueError(f"interval level must be in (0, 1), got {level}")
+    missing_f = [c for c in ["forecast_date", "horizon", "y_pred"] if c not in future.columns]
+    missing_c = [c for c in ["horizon", "residual"] if c not in calibration.columns]
+    if missing_f or missing_c:
+        raise ValueError(
+            f"missing required columns: future={missing_f} calibration={missing_c}"
+        )
+
+    out = future.copy().sort_values("horizon").reset_index(drop=True)
+    by_horizon = {
+        h: group["residual"].to_numpy(dtype=float)
+        for h, group in calibration.groupby("horizon")
+    }
+    y_pred_pos = out.columns.get_loc("y_pred")
+    for level in levels:
+        suffix = int(round(level * 100))
+        alpha = 1.0 - level
+        lower = np.full(len(out), np.nan)
+        upper = np.full(len(out), np.nan)
+        for i, h in enumerate(out["horizon"]):
+            past = by_horizon.get(h, np.empty(0))
+            if len(past) >= 2:
+                lo, hi = np.quantile(past, [alpha / 2.0, 1.0 - alpha / 2.0])
+                lower[i] = max(0.0, out.iat[i, y_pred_pos] + float(lo))
+                upper[i] = out.iat[i, y_pred_pos] + float(hi)
+        out[f"lower_{suffix}"] = lower
+        out[f"upper_{suffix}"] = upper
+    return out
+
+
 def _with_segments(preds: pd.DataFrame) -> pd.DataFrame:
     """Overlapping ``all`` / ``clean`` views, same convention as the backtest."""
     work = preds.copy()

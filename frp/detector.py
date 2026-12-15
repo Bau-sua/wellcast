@@ -75,6 +75,10 @@ def detect_anomalies(
     out["alert_z"] = np.nan
     out["eligible"] = False
     out["is_alert"] = False
+    expected_pos = out.columns.get_loc("expected_oil")
+    alert_z_pos = out.columns.get_loc("alert_z")
+    eligible_pos = out.columns.get_loc("eligible")
+    is_alert_pos = out.columns.get_loc("is_alert")
 
     for _, idx in out.groupby("well_id", sort=True).groups.items():
         idx = np.asarray(idx)
@@ -95,7 +99,7 @@ def detect_anomalies(
                 continue
 
             expected = level * up
-            out.iat[row_idx, out.columns.get_loc("expected_oil")] = expected
+            out.iat[row_idx, expected_pos] = expected
 
             if up < min_uptime or expected <= 0:
                 continue
@@ -103,15 +107,15 @@ def detect_anomalies(
             shortfall = (level - normalised) / level
 
             eligible = valid_seen >= min_history and len(residuals) >= min_residuals
-            out.iat[row_idx, out.columns.get_loc("eligible")] = eligible
+            out.iat[row_idx, eligible_pos] = eligible
 
             alert = False
             if eligible:
                 sigma = _robust_sigma(residuals, level)
                 z = (level - normalised) / sigma
-                out.iat[row_idx, out.columns.get_loc("alert_z")] = z
+                out.iat[row_idx, alert_z_pos] = z
                 alert = z >= z_threshold and shortfall >= min_relative_shortfall
-                out.iat[row_idx, out.columns.get_loc("is_alert")] = bool(alert)
+                out.iat[row_idx, is_alert_pos] = bool(alert)
 
             if not alert:
                 prev_level = level

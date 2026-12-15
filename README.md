@@ -121,6 +121,22 @@ preds = run_backtest(df)                 # orígenes cada 30 días, horizonte 30
 print(summarize_by_model(preds))
 ```
 
+## Dashboard
+
+```bash
+uv sync --extra dev
+uv run streamlit run streamlit_app.py
+```
+
+La app (`streamlit_app.py`, figuras en `frp/visualization.py`) responde la
+pregunta del brief con: KPIs del portfolio, histórico + forecast a 30 días
+con bandas calibradas 80 %/95 % del pozo y modelo elegidos, producción real
+vs. esperada por el detector con spans de eventos, ranking de pozos por
+producción perdida estimada, tabla del backtest rolling-origin y
+producción total diaria. El pipeline (backtest + detector) se cachea con
+`st.cache_data` keyed por el mtime del CSV; si no existe `data/wells.csv`,
+se genera con la configuración por defecto.
+
 ## Roadmap
 
 1. ~~Generador sintético validado~~
@@ -132,5 +148,5 @@ print(summarize_by_model(preds))
 5. ~~Detector de anomalías sobre residuos + validación por evento y
    producción perdida~~ (v1: excelentes abruptas/intermitentes, débiles
    graduales; ver arriba).
-6. Dashboard: histórico, forecast 30 días con intervalos, ranking de
-   anomalías y comparación esperado vs. real.
+6. ~~Dashboard: histórico, forecast 30 días con intervalos, ranking de
+   anomalías y comparación esperado vs. real~~
