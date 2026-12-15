@@ -96,6 +96,22 @@ quedan cortas ante anomalías nuevas, como se espera de una calibración
 empírica. `evaluate_intervals` reporta cobertura, ancho medio/relativo e
 índice de Winkler por modelo, nivel y segmento.
 
+### Detector de anomalías (`frp/detector.py`)
+
+Expectativa one-step-ahead robusta por pozo: exponential smoothing sobre
+producción normalizada por uptime, z-score contra escala MAD de residuos
+pasados, alerta si `z ≥ 2.5` y faltante relativo ≥ 20 %. Los días alertados
+no actualizan el nivel (el modelo no aprende la anomalía que debe detectar).
+Alertas agrupadas en eventos (huecos ≤ 3 días, persistencia ≥ 3 días).
+
+Validación contra el ground truth inyectado: precisión por día 0.94;
+por evento precisión 0.98 / recall 0.57 (107 detectados, 136 reales);
+pérdida estimada con ratio mediana 0.97 vs. real en eventos matcheados.
+Por tipo: abruptas 0.95 e intermitentes 0.84 de recall por evento, pero
+graduales 0.04 — el nivel adaptativo absorbe la deriva lenta día a día.
+Mejora natural siguiente: evidencia multiescala (CUSUM / ventanas largas)
+o baseline estructural de declinación.
+
 ```python
 import pandas as pd
 from frp.backtest import run_backtest, summarize_by_model
@@ -113,7 +129,8 @@ print(summarize_by_model(preds))
    (no superaron a las planas; ver arriba). Pendiente opcional: exógenas
    declarando supuestos de futuro (choke persiste, downtime 0).
 4. ~~Intervalos de incertidumbre prequential (80 %/95 %) validados~~
-5. Detección de anomalías sobre residuos del forecast, con estimación de
-   producción perdida por evento (validada contra las etiquetas).
+5. ~~Detector de anomalías sobre residuos + validación por evento y
+   producción perdida~~ (v1: excelentes abruptas/intermitentes, débiles
+   graduales; ver arriba).
 6. Dashboard: histórico, forecast 30 días con intervalos, ranking de
    anomalías y comparación esperado vs. real.
