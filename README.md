@@ -1,0 +1,85 @@
+# frp — Forecasting de producción de pozos y detección de anomalías
+
+**Pregunta a responder:** ¿cuánto producirá cada pozo durante los próximos
+30 días y cuáles están produciendo por debajo de su comportamiento esperado?
+
+## Decisión de datos (confirmada)
+
+Se descartó depender de un dataset real externo (Kaggle/Zenodo/SPE): además
+de no garantizar frecuencia diaria por pozo ni las variables del brief
+(`pressure`, `choke_size`, `downtime_hours`, `intervention`), un dataset real
+no trae etiquetas de anomalía, y sin ground truth no se puede validar si un
+detector funciona.
+
+En su lugar, los datos son **sintéticos pero físicamente plausibles**
+(`frp/synthetic.py`): 80 pozos × 1460 días por defecto, reproducibles por
+seed. Cada pozo es una curva de declinación **Arps** cuyos parámetros
+(`qi`, `Di`, `b`) dependen del tipo de reservorio (convencional, tight,
+heavy oil), con:
+
+- choke que cambia de forma escalonada y escala la tasa,
+- paradas operativas (parciales y totales, `downtime_hours`),
+- intervenciones que reinician el segmento de declinación con un boost,
+- water cut creciente con la edad y GOR por pozo,
+- presión que se depleciona con la edad,
+- ruido multiplicativo AR(1) diario,
+- **anomalías inyectadas y etiquetadas**: caídas abruptas, declinaciones
+  graduales e intermitencias.
+
+Columnas de ground truth (solo para evaluación, **nunca** como features):
+`expected_oil_m3` (tasa limpia sin anomalía ni ruido, pero con choke,
+uptime e intervenciones aplicados), `is_anomaly`, `anomaly_type`,
+`anomaly_event_id`.
+
+Limitaciones conocidas: Arps con `b ≤ 1` (sin switch a exponencial a largo
+plazo), presión simplificada (depleción + drawdown por choke), sin
+estacionalidad anual (la producción de un pozo no es estacional como una
+venta retail; la variabilidad viene de operación y ruido).
+
+## Uso
+
+```bash
+uv sync --extra dev
+uv run pytest -q
+uv run python -m frp.synthetic --out data/wells.csv --wells 80 --days 1460 --seed 42
+```
+
+## Backtest rolling-origin (`frp/backtest.py`)
+
+Para cada pozo se eligen orígenes cada 30 días (desde el día 365, con
+historial mínimo de 365 días), se pronostican los próximos 30 días usando
+**solo** la historia hasta el origen, y se comparan contra lo real.
+Sin fuga de futuro: los modelos reciben únicamente la serie pasada de
+petróleo; las etiquetas solo se unen después, para puntuar.
+
+Baselines incluidos: `naive_last`, `moving_average_30`,
+`moving_average_90`, `exp_smoothing_0.1`. Métricas MAE / RMSE / **WAPE**
+(Σ|error| / Σ|real|) por modelo, por horizonte y por pozo, con doble
+score: `all` (operativo, incluye anomalías/paradas imprevisibles) y
+`clean` (excluye días anómalos y de parada total; es el que sirve para
+rankear modelos).
+
+Sobre el dataset por defecto (80 pozos × 1460 días, 36 orígenes/pozo),
+WAPE en segmento `clean`: exponential smoothing 0.099 <
+moving average 30 0.100 < moving average 90 0.102 < naïve 0.125.
+Las baselines planas quedan muy juntas: esa es la línea a batir.
+
+```python
+import pandas as pd
+from frp.backtest import run_backtest, summarize_by_model
+
+df = pd.read_csv("data/wells.csv", parse_dates=["date"])
+preds = run_backtest(df)                 # orígenes cada 30 días, horizonte 30
+print(summarize_by_model(preds))
+```
+
+## Roadmap
+
+1. ~~Generador sintético validado~~
+2. ~~Harness rolling-origin + baselines (naïve, MA, exponential smoothing)~~
+3. Modelos con tendencia/decrecimiento: Holt amortiguado, ARIMA; después
+   exógenas declarando supuestos de futuro (choke persiste, downtime 0).
+4. Detección de anomalías sobre residuos del forecast, con estimación de
+   producción perdida por evento (validada contra las etiquetas).
+5. Dashboard: histórico, forecast 30 días con intervalos, ranking de
+   anomalías y comparación esperado vs. real.
