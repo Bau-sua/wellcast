@@ -80,6 +80,22 @@ estimada), y la declinación de Arps se desacelera frente a cualquier
 extrapolación lineal. El modelo base para el detector de anomalías es por
 lo tanto exponential smoothing.
 
+### Intervalos de incertidumbre (`frp/intervals.py`)
+
+Intervalos de predicción calibrados de forma prequential: para cada
+origen, modelo, pozo y horizonte, cuantiles empíricos de los residuos de
+orígenes anteriores ya realizados (mínimo 10, niveles 80 % y 95 %). Sin
+fuga: ningún residuo futuro entra en su propia calibración, y se calibra
+con todos los residuos (incluidas anomalías/paradas, que en producción no
+vienen etiquetadas).
+
+Cobertura medida (exponential smoothing): nivel 80 % → 0.822 en segmento
+`all` (0.840 en `clean`); nivel 95 % → 0.925 en `all` (0.939 en `clean`),
+con ancho relativo medio 0.36 / 0.67 respectivamente. Las colas del 95 %
+quedan cortas ante anomalías nuevas, como se espera de una calibración
+empírica. `evaluate_intervals` reporta cobertura, ancho medio/relativo e
+índice de Winkler por modelo, nivel y segmento.
+
 ```python
 import pandas as pd
 from frp.backtest import run_backtest, summarize_by_model
@@ -96,7 +112,8 @@ print(summarize_by_model(preds))
 3. ~~Modelos con tendencia: Holt amortiguado + ARIMA vs. baselines~~
    (no superaron a las planas; ver arriba). Pendiente opcional: exógenas
    declarando supuestos de futuro (choke persiste, downtime 0).
-4. Detección de anomalías sobre residuos del forecast, con estimación de
+4. ~~Intervalos de incertidumbre prequential (80 %/95 %) validados~~
+5. Detección de anomalías sobre residuos del forecast, con estimación de
    producción perdida por evento (validada contra las etiquetas).
-5. Dashboard: histórico, forecast 30 días con intervalos, ranking de
+6. Dashboard: histórico, forecast 30 días con intervalos, ranking de
    anomalías y comparación esperado vs. real.
