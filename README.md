@@ -53,7 +53,7 @@ Sin fuga de futuro: los modelos reciben únicamente la serie pasada de
 petróleo; las etiquetas solo se unen después, para puntuar.
 
 Baselines incluidos: `naive_last`, `moving_average_30`,
-`moving_average_90`, `exp_smoothing_0.1`. Métricas MAE / RMSE / **WAPE**
+`moving_average_90`, `exp_smoothing_0.1`, `holt_damped`. Métricas MAE / RMSE / **WAPE**
 (Σ|error| / Σ|real|) por modelo, por horizonte y por pozo, con doble
 score: `all` (operativo, incluye anomalías/paradas imprevisibles) y
 `clean` (excluye días anómalos y de parada total; es el que sirve para
@@ -63,6 +63,22 @@ Sobre el dataset por defecto (80 pozos × 1460 días, 36 orígenes/pozo),
 WAPE en segmento `clean`: exponential smoothing 0.099 <
 moving average 30 0.100 < moving average 90 0.102 < naïve 0.125.
 Las baselines planas quedan muy juntas: esa es la línea a batir.
+
+### Modelos con tendencia
+
+`HoltDamped` (tendencia amortiguada, parámetros fijos) se incluye en
+`default_models()`; `ARIMAModel(p, d, q)` (statsmodels, refit por origen,
+~0.18 s/fit) se pasa explícitamente y se compara sobre un subconjunto
+común de orígenes (paso 90) por costo computacional.
+
+Resultado honesto: **ninguno bate a las baselines planas** en WAPE clean.
+Esquema completo: exponential smoothing 0.099 < MA30 0.100 < MA90 0.102 <
+Holt amortiguado 0.103 < naïve 0.125. Subconjunto común: idem orden con
+ARIMA(1,1,1) en 0.109, último entre los serios. La declinación a 30 días es
+chica frente al ruido diario y a las paradas (que contaminan la tendencia
+estimada), y la declinación de Arps se desacelera frente a cualquier
+extrapolación lineal. El modelo base para el detector de anomalías es por
+lo tanto exponential smoothing.
 
 ```python
 import pandas as pd
@@ -77,8 +93,9 @@ print(summarize_by_model(preds))
 
 1. ~~Generador sintético validado~~
 2. ~~Harness rolling-origin + baselines (naïve, MA, exponential smoothing)~~
-3. Modelos con tendencia/decrecimiento: Holt amortiguado, ARIMA; después
-   exógenas declarando supuestos de futuro (choke persiste, downtime 0).
+3. ~~Modelos con tendencia: Holt amortiguado + ARIMA vs. baselines~~
+   (no superaron a las planas; ver arriba). Pendiente opcional: exógenas
+   declarando supuestos de futuro (choke persiste, downtime 0).
 4. Detección de anomalías sobre residuos del forecast, con estimación de
    producción perdida por evento (validada contra las etiquetas).
 5. Dashboard: histórico, forecast 30 días con intervalos, ranking de

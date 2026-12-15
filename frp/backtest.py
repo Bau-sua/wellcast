@@ -30,6 +30,7 @@ unlike MAPE -- does not explode on (near-)zero production days.
 
 from __future__ import annotations
 
+import warnings
 from typing import Protocol
 
 import numpy as np
@@ -86,12 +87,101 @@ class ExponentialSmoothing:
         return np.full(horizon, level)
 
 
+class HoltDamped:
+    """Holt's linear trend with damped trend (ETS A,A_d).
+
+    Level and trend are updated recursively; the trend contribution to
+    step ``h`` is ``(phi + phi^2 + ... + phi^h) * trend``. With ``phi < 1``
+    the forecast flattens at longer horizons instead of extrapolating a
+    straight decline forever -- the right qualitative behaviour for wells,
+    whose decline decelerates (Arps). Parameters are fixed defaults (no
+    per-origin optimisation), which keeps the backtest fast and avoids
+    quietly tuning on the evaluation windows.
+    """
+
+    def __init__(self, alpha: float = 0.1, beta: float = 0.05, phi: float = 0.9) -> None:
+        if not 0.0 < alpha <= 1.0:
+            raise ValueError("alpha must be in (0, 1]")
+        if not 0.0 < beta <= 1.0:
+            raise ValueError("beta must be in (0, 1]")
+        if not 0.0 < phi <= 1.0:
+            raise ValueError("phi must be in (0, 1]")
+        self.alpha = alpha
+        self.beta = beta
+        self.phi = phi
+        self.name = f"holt_damped_a{alpha:g}_b{beta:g}_p{phi:g}"
+
+    def fit_predict(self, history: pd.Series, horizon: int) -> np.ndarray:
+        values = history.to_numpy(dtype=float)
+        if len(values) == 0:
+            raise ValueError("history must not be empty")
+        level = float(values[0])
+        # Initial trend: average daily change over the first up-to-30
+        # observations (far less noisy than the first difference).
+        k = min(len(values) - 1, 30)
+        trend = float((values[k] - values[0]) / k) if k > 0 else 0.0
+        for y in values[1:]:
+            prev_level, prev_trend = level, trend
+            level = self.alpha * float(y) + (1.0 - self.alpha) * (
+                level + self.phi * trend
+            )
+            trend = self.beta * (level - prev_level) + (1.0 - self.beta) * (
+                self.phi * prev_trend
+            )
+        steps = np.arange(1, horizon + 1, dtype=float)
+        if self.phi < 1.0:
+            weights = self.phi * (1.0 - self.phi**steps) / (1.0 - self.phi)
+        else:
+            weights = steps
+        return level + weights * trend
+
+
+class ARIMAModel:
+    """statsmodels ARIMA(p, d, q) refit at every origin.
+
+    ``trend="t"`` is required by statsmodels when ``d > 0`` (a constant is
+    eliminated by differencing; a linear trend in levels equals a drift in
+    the differenced series). Fitting is comparatively expensive, so this
+    model is deliberately NOT part of ``default_models()`` -- pass it
+    explicitly and subsample origins for big panels. The import is lazy so
+    baseline-only runs do not depend on statsmodels at import time. If a
+    fit fails outright (e.g. a history dominated by zero-downtime streaks),
+    it falls back to repeating the last observed value rather than
+    aborting the whole backtest.
+    """
+
+    def __init__(self, p: int = 1, d: int = 1, q: int = 1) -> None:
+        if p < 0 or d < 0 or q < 0:
+            raise ValueError("p, d and q must be >= 0")
+        self.order = (p, d, q)
+        self.name = f"arima{p}{d}{q}"
+
+    def fit_predict(self, history: pd.Series, horizon: int) -> np.ndarray:
+        values = history.to_numpy(dtype=float)
+        if len(values) == 0:
+            raise ValueError("history must not be empty")
+        try:
+            from statsmodels.tsa.arima.model import ARIMA
+
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                fitted = ARIMA(values, order=self.order, trend="t").fit()
+                pred = np.asarray(fitted.forecast(steps=horizon), dtype=float).ravel()
+            return pred
+        except Exception:
+            return np.full(horizon, float(values[-1]))
+
+
 def default_models() -> list[ForecastModel]:
+    # ARIMAModel is intentionally excluded: refitting ARIMA at every one of
+    # ~2,880 origins is minutes of compute. Add it explicitly (with a
+    # larger step) when comparing trend models on equal footing.
     return [
         NaiveLastValue(),
         MovingAverage(window=30),
         MovingAverage(window=90),
         ExponentialSmoothing(alpha=0.1),
+        HoltDamped(),
     ]
 
 

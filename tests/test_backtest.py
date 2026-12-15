@@ -3,9 +3,12 @@ import pandas as pd
 import pytest
 
 from frp.backtest import (
+    ARIMAModel,
     ExponentialSmoothing,
+    HoltDamped,
     MovingAverage,
     NaiveLastValue,
+    default_models,
     iter_origins,
     run_backtest,
     summarize_by_horizon,
@@ -50,6 +53,7 @@ def test_prediction_shape_and_horizons(preds: pd.DataFrame) -> None:
         "moving_average_30",
         "moving_average_90",
         "exp_smoothing_0.1",
+        "holt_damped_a0.1_b0.05_p0.9",
     }
     per_forecast = preds.groupby(["well_id", "origin_date", "model"]).size()
     assert (per_forecast == 30).all()
@@ -113,6 +117,42 @@ def test_summarize_by_horizon(preds: pd.DataFrame) -> None:
     assert set(by_h["horizon"].unique()) == set(range(1, 31))
     assert {"all", "clean"} <= set(by_h["segment"].unique())
     assert by_h["wape"].between(0, 5).all()
+
+
+def test_holt_damped_on_constant_and_linear_series() -> None:
+    const = pd.Series(np.full(80, 10.0))
+    assert np.allclose(HoltDamped().fit_predict(const, 10), 10.0)
+
+    declining = pd.Series(100.0 - 0.5 * np.arange(100))
+    # Responsive parameters for this check: with alpha=0.1 the level lags a
+    # perfectly linear decline, which is expected smoothing behaviour.
+    pred = HoltDamped(alpha=0.5, beta=0.5, phi=0.9).fit_predict(declining, 30)
+    assert pred[0] < declining.iloc[-1]  # trend continues downward
+    assert pred[-1] < pred[0]
+    increments = np.abs(np.diff(pred))
+    # Damping: each step's decline is smaller than the previous one.
+    assert np.all(np.diff(increments) < 0)
+
+
+def test_holt_damped_validation() -> None:
+    with pytest.raises(ValueError):
+        HoltDamped(alpha=0.0)
+    with pytest.raises(ValueError):
+        HoltDamped(phi=1.5)
+
+
+def test_arima_on_small_series() -> None:
+    t = np.arange(120)
+    hist = pd.Series(np.linspace(100.0, 60.0, 120) + 2.0 * np.sin(t / 7.0))
+    pred = ARIMAModel(1, 1, 1).fit_predict(hist, horizon=5)
+    assert pred.shape == (5,)
+    assert np.isfinite(pred).all()
+
+
+def test_default_models_include_holt_exclude_arima() -> None:
+    names = [m.name for m in default_models()]
+    assert any(n.startswith("holt_damped") for n in names)
+    assert not any(n.startswith("arima") for n in names)
 
 
 def test_missing_columns_raise(df: pd.DataFrame) -> None:
