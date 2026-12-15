@@ -63,6 +63,69 @@ def main() -> None:
         "(declinación de Arps) con anomalías etiquetadas para validación."
     )
 
+    with st.expander("Cómo leer este dashboard", expanded=False):
+        guide_left, guide_right = st.columns(2)
+        with guide_left:
+            st.markdown(
+                """
+                **Controles (barra lateral)**
+                Elegí pozo, modelo de forecast y cuántos días de histórico
+                mostrar. El modelo por defecto es exponential smoothing,
+                el de mejor WAPE limpio en el backtest.
+
+                **Forecast e intervalos**
+                La línea roja punteada es el forecast a 30 días hecho con
+                toda la historia del pozo. Las bandas son intervalos de
+                predicción calibrados con residuos de forecasts pasados:
+                en el backtest, la banda del 80 % contuvo el valor real el
+                82 % de los días y la del 95 %, el 93 % (segmento `all`).
+                Banda más ancha = más incertidumbre, y se ensancha sola a
+                medida que crece el horizonte. No es una garantía: una
+                anomalía nueva puede caer fuera, y eso también es información.
+
+                **Esperado vs. real (detector)**
+                La línea verde punteada es la expectativa *one-step-ahead*
+                del detector: el nivel suavizado de días anteriores,
+                ajustado por las horas de parada conocidas. **No** es el
+                forecast a 30 días. Los puntos rojos son días en alerta y
+                el sombreado, los eventos detectados. Ojo con su limitación
+                conocida: como se adapta a diario, ante una caída lenta y
+                gradual el esperado persigue la baja y el evento puede no
+                detectarse; ante una caída abrupta el nivel se congela y la
+                brecha se ve entera.
+                """
+            )
+        with guide_right:
+            st.markdown(
+                """
+                **Ranking de anomalías**
+                Agrupa los eventos detectados por pozo (solo eventos con al
+                menos 3 días de alerta) y suma la producción perdida
+                estimada: para cada día del evento,
+                `max(esperado − real, 0)`. Es una estimación del detector,
+                no el valor verdadero: subestima en eventos detectados
+                tarde y no cuenta los eventos que el detector no vio
+                (en validación, el ratio estimado/real tuvo mediana 0.97
+                en los eventos matcheados).
+
+                **Tabla de modelos**
+                Métricas del backtest rolling-origin en el segmento
+                `clean`: días sin anomalía etiquetada ni parada total.
+                Sirve para rankear modelos sin ruido de eventos
+                imprevisibles; el número operativo completo (`all`) está
+                en el código de evaluación.
+
+                **Portfolio**
+                Suma diaria de producción de todos los pozos, con su media
+                móvil de 7 días para leer la tendencia sin el ruido diario.
+
+                **Datos**
+                Sintéticos plausibles (declinación de Arps + operación +
+                anomalías inyectadas). Las etiquetas existen solo para
+                validar; ningún modelo las usa como entrada.
+                """
+            )
+
     df = load_data(str(DATA_PATH))
     mtime = DATA_PATH.stat().st_mtime if DATA_PATH.exists() else 0.0
     preds, summary = compute_backtest(str(DATA_PATH), mtime)
