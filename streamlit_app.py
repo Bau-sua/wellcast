@@ -315,7 +315,7 @@ def main() -> None:
     kpi[0].metric(t["kpi_wells"], f"{df['well_id'].nunique()}")
     kpi[1].metric(
         t["kpi_range"],
-        f"{df['date'].min().date()} → {df['date'].max().date()}",
+        f"{df['date'].min().year} → {df['date'].max().year}",
     )
     kpi[2].metric(t["kpi_events"], f"{len(events)}")
     kpi[3].metric(t["kpi_lost"], f"{total_lost:,.0f} m³")
