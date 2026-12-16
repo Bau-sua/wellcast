@@ -1,6 +1,7 @@
 import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
+import pytest
 
 from frp.visualization import detector_figure, forecast_figure, portfolio_figure
 
@@ -27,10 +28,17 @@ def test_forecast_figure_traces() -> None:
             "upper_95": [99.0, 98.0, 97.0],
         }
     )
-    fig = forecast_figure(history, future)
+    fig = forecast_figure(history, future)  # English by default
     assert isinstance(fig, go.Figure)
     names = _trace_names(fig)
-    assert {"Histórico", "Forecast 30 días", "Intervalo 80 %", "Intervalo 95 %"} <= names
+    assert {"History", "30-day forecast", "80% interval", "95% interval"} <= names
+
+    fig_es = forecast_figure(history, future, lang="es")
+    names_es = _trace_names(fig_es)
+    assert {"Histórico", "Forecast 30 días", "Intervalo 80 %", "Intervalo 95 %"} <= names_es
+
+    with pytest.raises(ValueError, match="unsupported lang"):
+        forecast_figure(history, future, lang="fr")
 
 
 def test_detector_figure_traces_and_spans() -> None:
@@ -54,7 +62,7 @@ def test_detector_figure_traces_and_spans() -> None:
     )
     fig = detector_figure(daily, events)
     names = _trace_names(fig)
-    assert {"Producción real", "Esperado por el detector", "Días en alerta"} <= names
+    assert {"Actual production", "Detector expectation", "Alert days"} <= names
     assert len(fig.layout.shapes) == 1
 
 
@@ -67,4 +75,4 @@ def test_portfolio_figure_traces() -> None:
         }
     )
     fig = portfolio_figure(portfolio)
-    assert {"Producción total diaria", "Media móvil 7 días"} <= _trace_names(fig)
+    assert {"Total daily production", "7-day moving average"} <= _trace_names(fig)

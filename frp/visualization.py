@@ -12,6 +12,47 @@ import plotly.graph_objects as go
 
 __all__ = ["forecast_figure", "detector_figure", "portfolio_figure"]
 
+_LABELS: dict[str, dict[str, str]] = {
+    "en": {
+        "history": "History",
+        "forecast": "30-day forecast",
+        "interval_80": "80% interval",
+        "interval_95": "95% interval",
+        "date": "Date",
+        "oil": "Oil (m³/day)",
+        "forecast_title": "Historical production and 30-day forecast",
+        "actual": "Actual production",
+        "expected": "Detector expectation",
+        "alerts": "Alert days",
+        "detector_title": "Actual vs expected production (detector)",
+        "portfolio_total": "Total daily production",
+        "rolling_7d": "7-day moving average",
+        "portfolio_title": "Total portfolio production",
+    },
+    "es": {
+        "history": "Histórico",
+        "forecast": "Forecast 30 días",
+        "interval_80": "Intervalo 80 %",
+        "interval_95": "Intervalo 95 %",
+        "date": "Fecha",
+        "oil": "Petróleo (m³/día)",
+        "forecast_title": "Producción histórica y forecast a 30 días",
+        "actual": "Producción real",
+        "expected": "Esperado por el detector",
+        "alerts": "Días en alerta",
+        "detector_title": "Producción real vs. esperada (detector)",
+        "portfolio_total": "Producción total diaria",
+        "rolling_7d": "Media móvil 7 días",
+        "portfolio_title": "Producción total del portfolio",
+    },
+}
+
+
+def _labels(lang: str) -> dict[str, str]:
+    if lang not in _LABELS:
+        raise ValueError(f"unsupported lang {lang!r}; expected one of {sorted(_LABELS)}")
+    return _LABELS[lang]
+
 HISTORY_COLOR = "rgb(55, 126, 184)"
 FORECAST_COLOR = "rgb(228, 26, 28)"
 EXPECTED_COLOR = "rgb(77, 175, 74)"
@@ -48,6 +89,7 @@ def forecast_figure(
     history: pd.DataFrame,
     future: pd.DataFrame,
     title: str | None = None,
+    lang: str = "en",
 ) -> go.Figure:
     """History + 30-day forecast with 80 %/95 % calibrated bands.
 
@@ -56,10 +98,11 @@ def forecast_figure(
     ``lower_95``/``upper_95`` columns produced by
     :func:`frp.intervals.intervals_for_forecast`.
     """
+    labels = _labels(lang)
     fig = go.Figure()
     fig.add_trace(
         go.Scatter(
-            name="Histórico",
+            name=labels["history"],
             x=history["date"],
             y=history["oil_production_m3"],
             mode="lines",
@@ -73,7 +116,7 @@ def forecast_figure(
             fx,
             future["upper_95"],
             future["lower_95"],
-            "Intervalo 95 %",
+            labels["interval_95"],
             "rgba(228,26,28,0.10)",
         )
     if "upper_80" in future.columns:
@@ -82,12 +125,12 @@ def forecast_figure(
             fx,
             future["upper_80"],
             future["lower_80"],
-            "Intervalo 80 %",
+            labels["interval_80"],
             "rgba(228,26,28,0.22)",
         )
     fig.add_trace(
         go.Scatter(
-            name="Forecast 30 días",
+            name=labels["forecast"],
             x=fx,
             y=future["y_pred"],
             mode="lines",
@@ -95,9 +138,9 @@ def forecast_figure(
         )
     )
     fig.update_layout(
-        title=title or "Producción histórica y forecast a 30 días",
-        xaxis_title="Fecha",
-        yaxis_title="Petróleo (m³/día)",
+        title=title or labels["forecast_title"],
+        xaxis_title=labels["date"],
+        yaxis_title=labels["oil"],
         hovermode="x unified",
         template="plotly_white",
         legend=dict(orientation="h", y=-0.18),
@@ -109,16 +152,18 @@ def detector_figure(
     daily: pd.DataFrame,
     events: pd.DataFrame,
     title: str | None = None,
+    lang: str = "en",
 ) -> go.Figure:
     """Actual vs detector-expected production with alerts and event spans.
 
     ``daily`` needs ``date``, ``oil_production_m3``, ``expected_oil`` and
     ``is_alert``; ``events`` (may be empty) needs ``start_date``/``end_date``.
     """
+    labels = _labels(lang)
     fig = go.Figure()
     fig.add_trace(
         go.Scatter(
-            name="Producción real",
+            name=labels["actual"],
             x=daily["date"],
             y=daily["oil_production_m3"],
             mode="lines",
@@ -127,7 +172,7 @@ def detector_figure(
     )
     fig.add_trace(
         go.Scatter(
-            name="Esperado por el detector",
+            name=labels["expected"],
             x=daily["date"],
             y=daily["expected_oil"],
             mode="lines",
@@ -138,7 +183,7 @@ def detector_figure(
     if not alerts.empty:
         fig.add_trace(
             go.Scatter(
-                name="Días en alerta",
+                name=labels["alerts"],
                 x=alerts["date"],
                 y=alerts["oil_production_m3"],
                 mode="markers",
@@ -162,9 +207,9 @@ def detector_figure(
                 )
             )
     fig.update_layout(
-        title=title or "Producción real vs. esperada (detector)",
-        xaxis_title="Fecha",
-        yaxis_title="Petróleo (m³/día)",
+        title=title or labels["detector_title"],
+        xaxis_title=labels["date"],
+        yaxis_title=labels["oil"],
         hovermode="x unified",
         template="plotly_white",
         legend=dict(orientation="h", y=-0.18),
@@ -173,15 +218,18 @@ def detector_figure(
     return fig
 
 
-def portfolio_figure(daily_total: pd.DataFrame, title: str | None = None) -> go.Figure:
+def portfolio_figure(
+    daily_total: pd.DataFrame, title: str | None = None, lang: str = "en"
+) -> go.Figure:
     """Total portfolio production per day.
 
     ``daily_total`` needs ``date`` and ``total_oil``.
     """
+    labels = _labels(lang)
     fig = go.Figure()
     fig.add_trace(
         go.Scatter(
-            name="Producción total diaria",
+            name=labels["portfolio_total"],
             x=daily_total["date"],
             y=daily_total["total_oil"],
             mode="lines",
@@ -191,7 +239,7 @@ def portfolio_figure(daily_total: pd.DataFrame, title: str | None = None) -> go.
     if "rolling_7d" in daily_total.columns:
         fig.add_trace(
             go.Scatter(
-                name="Media móvil 7 días",
+                name=labels["rolling_7d"],
                 x=daily_total["date"],
                 y=daily_total["rolling_7d"],
                 mode="lines",
@@ -199,9 +247,9 @@ def portfolio_figure(daily_total: pd.DataFrame, title: str | None = None) -> go.
             )
         )
     fig.update_layout(
-        title=title or "Producción total del portfolio",
-        xaxis_title="Fecha",
-        yaxis_title="Petróleo (m³/día)",
+        title=title or labels["portfolio_title"],
+        xaxis_title=labels["date"],
+        yaxis_title=labels["oil"],
         hovermode="x unified",
         template="plotly_white",
         legend=dict(orientation="h", y=-0.18),

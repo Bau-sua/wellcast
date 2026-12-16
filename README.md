@@ -133,7 +133,9 @@ pregunta del brief con: KPIs del portfolio, histórico + forecast a 30 días
 con bandas calibradas 80 %/95 % del pozo y modelo elegidos, producción real
 vs. esperada por el detector con spans de eventos, ranking de pozos por
 producción perdida estimada, tabla del backtest rolling-origin y
-producción total diaria. El pipeline (backtest + detector) se cachea con
+producción total diaria. La interfaz es bilingüe: inglés por defecto; el
+toggle «Español» de la sidebar cambia textos y etiquetas de gráficos a
+español. El pipeline (backtest + detector) se cachea con
 `st.cache_data` keyed por el mtime del CSV; si no existe `data/wells.csv`,
 se genera con la configuración por defecto.
 
