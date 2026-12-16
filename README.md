@@ -1,47 +1,49 @@
-# WellCast — Forecasting de producción de pozos y detección de anomalías
+# WellCast — Oil well production forecasting and anomaly detection
 
-**WellCast** (*well* + *forecast*): pipeline de series temporales que
-pronostica la producción de cada pozo a 30 días con intervalos calibrados y
-detecta eventos de producción anormalmente baja, validado contra anomalías
-inyectadas con ground truth.
+> 🇪🇸 **Versión en español:** [README.es.md](README.es.md)
 
-**Pregunta a responder:** ¿cuánto producirá cada pozo durante los próximos
-30 días y cuáles están produciendo por debajo de su comportamiento esperado?
+**WellCast** (*well* + *forecast*): a time-series pipeline that forecasts
+each well's production 30 days ahead with calibrated intervals and detects
+abnormally low production events, validated against injected anomalies
+with ground truth.
 
-## Decisión de datos (confirmada)
+**Question to answer:** How much will each well produce over the next
+30 days, and which wells are producing below their expected behaviour?
 
-Se descartó depender de un dataset real externo (Kaggle/Zenodo/SPE): además
-de no garantizar frecuencia diaria por pozo ni las variables del brief
-(`pressure`, `choke_size`, `downtime_hours`, `intervention`), un dataset real
-no trae etiquetas de anomalía, y sin ground truth no se puede validar si un
-detector funciona.
+## Data decision (confirmed)
 
-En su lugar, los datos son **sintéticos pero físicamente plausibles**
-(`frp/synthetic.py`): 80 pozos × 1460 días por defecto, reproducibles por
-seed. Cada pozo es una curva de declinación **Arps** cuyos parámetros
-(`qi`, `Di`, `b`) dependen del tipo de reservorio (convencional, tight,
-heavy oil), con:
+We ruled out depending on an external real dataset (Kaggle/Zenodo/SPE):
+besides not guaranteeing daily frequency per well or the brief's variables
+(`pressure`, `choke_size`, `downtime_hours`, `intervention`), a real
+dataset carries no anomaly labels, and without ground truth a detector's
+correctness cannot be validated.
 
-- choke que cambia de forma escalonada y escala la tasa,
-- paradas operativas (parciales y totales, `downtime_hours`),
-- intervenciones que reinician el segmento de declinación con un boost,
-- water cut creciente con la edad y GOR por pozo,
-- presión que se depleciona con la edad,
-- ruido multiplicativo AR(1) diario,
-- **anomalías inyectadas y etiquetadas**: caídas abruptas, declinaciones
-  graduales e intermitencias.
+Instead, the data is **synthetic but physically plausible**
+(`frp/synthetic.py`): 80 wells × 1460 days by default, reproducible by
+seed. Each well is an **Arps** decline curve whose parameters
+(`qi`, `Di`, `b`) depend on reservoir type (conventional, tight,
+heavy oil), with:
 
-Columnas de ground truth (solo para evaluación, **nunca** como features):
-`expected_oil_m3` (tasa limpia sin anomalía ni ruido, pero con choke,
-uptime e intervenciones aplicados), `is_anomaly`, `anomaly_type`,
+- stepped choke changes that scale the rate,
+- operational downtime (partial and total, `downtime_hours`),
+- interventions that restart the decline segment with a boost,
+- water cut growing with age and per-well GOR,
+- pressure depleting with age,
+- daily multiplicative AR(1) noise,
+- **injected, labelled anomalies**: abrupt drops, gradual declines
+  and intermittent failures.
+
+Ground-truth columns (evaluation only, **never** as features):
+`expected_oil_m3` (clean rate without anomaly or noise, but with choke,
+uptime and interventions applied), `is_anomaly`, `anomaly_type`,
 `anomaly_event_id`.
 
-Limitaciones conocidas: Arps con `b ≤ 1` (sin switch a exponencial a largo
-plazo), presión simplificada (depleción + drawdown por choke), sin
-estacionalidad anual (la producción de un pozo no es estacional como una
-venta retail; la variabilidad viene de operación y ruido).
+Known limitations: Arps with `b ≤ 1` (no long-term exponential switch),
+simplified pressure (depletion + choke drawdown), no annual seasonality
+(a well's production is not seasonal like retail sales; variability comes
+from operations and noise).
 
-## Uso
+## Usage
 
 ```bash
 uv sync --extra dev
@@ -49,80 +51,80 @@ uv run pytest -q
 uv run python -m frp.synthetic --out data/wells.csv --wells 80 --days 1460 --seed 42
 ```
 
-## Backtest rolling-origin (`frp/backtest.py`)
+## Rolling-origin backtest (`frp/backtest.py`)
 
-Para cada pozo se eligen orígenes cada 30 días (desde el día 365, con
-historial mínimo de 365 días), se pronostican los próximos 30 días usando
-**solo** la historia hasta el origen, y se comparan contra lo real.
-Sin fuga de futuro: los modelos reciben únicamente la serie pasada de
-petróleo; las etiquetas solo se unen después, para puntuar.
+For each well, origins are chosen every 30 days (from day 365, with a
+minimum of 365 days of history), the next 30 days are forecast using
+**only** the history up to the origin, and compared against reality.
+No future leakage: models receive only the past oil series; labels are
+joined afterwards, for scoring only.
 
-Baselines incluidos: `naive_last`, `moving_average_30`,
-`moving_average_90`, `exp_smoothing_0.1`, `holt_damped`. Métricas MAE / RMSE / **WAPE**
-(Σ|error| / Σ|real|) por modelo, por horizonte y por pozo, con doble
-score: `all` (operativo, incluye anomalías/paradas imprevisibles) y
-`clean` (excluye días anómalos y de parada total; es el que sirve para
-rankear modelos).
+Baselines included: `naive_last`, `moving_average_30`,
+`moving_average_90`, `exp_smoothing_0.1`, `holt_damped`. Metrics
+MAE / RMSE / **WAPE** (Σ|error| / Σ|actual|) per model, horizon and
+well, with a double score: `all` (operational, includes unforeseeable
+anomalies/downtime) and `clean` (excludes anomalous and full-downtime
+days; the one used to rank models).
 
-Sobre el dataset por defecto (80 pozos × 1460 días, 36 orígenes/pozo),
-WAPE en segmento `clean`: exponential smoothing 0.099 <
+On the default dataset (80 wells × 1460 days, 36 origins/well),
+clean-segment WAPE: exponential smoothing 0.099 <
 moving average 30 0.100 < moving average 90 0.102 < naïve 0.125.
-Las baselines planas quedan muy juntas: esa es la línea a batir.
+The flat baselines cluster tightly: that is the line to beat.
 
-### Modelos con tendencia
+### Trend models
 
-`HoltDamped` (tendencia amortiguada, parámetros fijos) se incluye en
-`default_models()`; `ARIMAModel(p, d, q)` (statsmodels, refit por origen,
-~0.18 s/fit) se pasa explícitamente y se compara sobre un subconjunto
-común de orígenes (paso 90) por costo computacional.
+`HoltDamped` (damped trend, fixed parameters) is included in
+`default_models()`; `ARIMAModel(p, d, q)` (statsmodels, refit per
+origin, ~0.18 s/fit) is passed explicitly and compared on a common
+subset of origins (step 90) due to computational cost.
 
-Resultado honesto: **ninguno bate a las baselines planas** en WAPE clean.
-Esquema completo: exponential smoothing 0.099 < MA30 0.100 < MA90 0.102 <
-Holt amortiguado 0.103 < naïve 0.125. Subconjunto común: idem orden con
-ARIMA(1,1,1) en 0.109, último entre los serios. La declinación a 30 días es
-chica frente al ruido diario y a las paradas (que contaminan la tendencia
-estimada), y la declinación de Arps se desacelera frente a cualquier
-extrapolación lineal. El modelo base para el detector de anomalías es por
-lo tanto exponential smoothing.
+Honest result: **neither beats the flat baselines** on clean WAPE.
+Full scheme: exponential smoothing 0.099 < MA30 0.100 < MA90 0.102 <
+damped Holt 0.103 < naïve 0.125. Common subset: same order, with
+ARIMA(1,1,1) at 0.109, last among the serious models. Decline over
+30 days is small next to daily noise and downtime (which contaminate
+the estimated trend), and Arps decline decelerates against any linear
+extrapolation. The base model for the anomaly detector is therefore
+exponential smoothing.
 
-### Intervalos de incertidumbre (`frp/intervals.py`)
+### Uncertainty intervals (`frp/intervals.py`)
 
-Intervalos de predicción calibrados de forma prequential: para cada
-origen, modelo, pozo y horizonte, cuantiles empíricos de los residuos de
-orígenes anteriores ya realizados (mínimo 10, niveles 80 % y 95 %). Sin
-fuga: ningún residuo futuro entra en su propia calibración, y se calibra
-con todos los residuos (incluidas anomalías/paradas, que en producción no
-vienen etiquetadas).
+Prequentially calibrated prediction intervals: for each origin, model,
+well and horizon, empirical quantiles of residuals from already-realised
+earlier origins (minimum 10, levels 80% and 95%). No leakage: no future
+residual enters its own calibration, and calibration uses all residuals
+(including anomalies/downtime, which are not labelled in production).
 
-Cobertura medida (exponential smoothing): nivel 80 % → 0.822 en segmento
-`all` (0.840 en `clean`); nivel 95 % → 0.925 en `all` (0.939 en `clean`),
-con ancho relativo medio 0.36 / 0.67 respectivamente. Las colas del 95 %
-quedan cortas ante anomalías nuevas, como se espera de una calibración
-empírica. `evaluate_intervals` reporta cobertura, ancho medio/relativo e
-índice de Winkler por modelo, nivel y segmento.
+Measured coverage (exponential smoothing): 80% level → 0.822 on the
+`all` segment (0.840 on `clean`); 95% level → 0.925 on `all` (0.939 on
+`clean`), with mean relative widths 0.36 / 0.67 respectively. The 95%
+tails fall short against new anomalies, as expected from an empirical
+calibration. `evaluate_intervals` reports coverage, mean/relative width
+and the Winkler score per model, level and segment.
 
-### Detector de anomalías (`frp/detector.py`)
+### Anomaly detector (`frp/detector.py`)
 
-Expectativa one-step-ahead robusta por pozo: exponential smoothing sobre
-producción normalizada por uptime, z-score contra escala MAD de residuos
-pasados, alerta si `z ≥ 2.5` y faltante relativo ≥ 20 %. Los días alertados
-no actualizan el nivel (el modelo no aprende la anomalía que debe detectar).
-Alertas agrupadas en eventos (huecos ≤ 3 días, persistencia ≥ 3 días).
+Robust one-step-ahead expectation per well: exponential smoothing over
+uptime-normalised production, z-score against a MAD scale of past
+residuals, alert when `z ≥ 2.5` and relative shortfall ≥ 20%. Alerted
+days do not update the level (the model does not learn the anomaly it
+must detect). Alerts are grouped into events (gaps ≤ 3 days,
+persistence ≥ 3 days).
 
-Validación contra el ground truth inyectado: precisión por día 0.94;
-por evento precisión 0.98 / recall 0.57 (107 detectados, 136 reales);
-pérdida estimada con ratio mediana 0.97 vs. real en eventos matcheados.
-Por tipo: abruptas 0.95 e intermitentes 0.84 de recall por evento, pero
-graduales 0.04 — el nivel adaptativo absorbe la deriva lenta día a día.
-Mejora natural siguiente: evidencia multiescala (CUSUM / ventanas largas)
-o baseline estructural de declinación.
+Validation against the injected ground truth: per-day precision 0.94;
+per-event precision 0.98 / recall 0.57 (107 detected, 136 true);
+estimated lost production with median ratio 0.97 vs. actual on matched
+events. By type: abrupt 0.95 and intermittent 0.84 event recall, but
+gradual 0.04 — the adaptive level absorbs slow drift day by day.
+Natural next improvement: multiscale evidence (CUSUM / long windows)
+or a structural decline baseline.
 
 ```python
 import pandas as pd
 from frp.backtest import run_backtest, summarize_by_model
 
 df = pd.read_csv("data/wells.csv", parse_dates=["date"])
-preds = run_backtest(df)                 # orígenes cada 30 días, horizonte 30
+preds = run_backtest(df)                 # origins every 30 days, horizon 30
 print(summarize_by_model(preds))
 ```
 
@@ -133,27 +135,27 @@ uv sync --extra dev
 uv run streamlit run streamlit_app.py
 ```
 
-La app (`streamlit_app.py`, figuras en `frp/visualization.py`) responde la
-pregunta del brief con: KPIs del portfolio, histórico + forecast a 30 días
-con bandas calibradas 80 %/95 % del pozo y modelo elegidos, producción real
-vs. esperada por el detector con spans de eventos, ranking de pozos por
-producción perdida estimada, tabla del backtest rolling-origin y
-producción total diaria. La interfaz es bilingüe: inglés por defecto; el
-toggle «Español» de la sidebar cambia textos y etiquetas de gráficos a
-español. El pipeline (backtest + detector) se cachea con
-`st.cache_data` keyed por el mtime del CSV; si no existe `data/wells.csv`,
-se genera con la configuración por defecto.
+The app (`streamlit_app.py`, figures in `frp/visualization.py`) answers
+the brief's question with: portfolio KPIs, history + 30-day forecast with
+calibrated 80%/95% bands for the chosen well and model, actual vs.
+detector-expected production with event spans, a ranking of wells by
+estimated lost production, the rolling-origin backtest table, and total
+daily production. The interface is bilingual: English by default; the
+sidebar "Español" toggle switches text and chart labels to Spanish.
+The pipeline (backtest + detector) is cached with `st.cache_data`
+keyed on the CSV mtime; if `data/wells.csv` does not exist, it is
+generated with the default configuration.
 
 ## Roadmap
 
-1. ~~Generador sintético validado~~
-2. ~~Harness rolling-origin + baselines (naïve, MA, exponential smoothing)~~
-3. ~~Modelos con tendencia: Holt amortiguado + ARIMA vs. baselines~~
-   (no superaron a las planas; ver arriba). Pendiente opcional: exógenas
-   declarando supuestos de futuro (choke persiste, downtime 0).
-4. ~~Intervalos de incertidumbre prequential (80 %/95 %) validados~~
-5. ~~Detector de anomalías sobre residuos + validación por evento y
-   producción perdida~~ (v1: excelentes abruptas/intermitentes, débiles
-   graduales; ver arriba).
-6. ~~Dashboard: histórico, forecast 30 días con intervalos, ranking de
-   anomalías y comparación esperado vs. real~~
+1. ~~Validated synthetic generator~~
+2. ~~Rolling-origin harness + baselines (naïve, MA, exponential smoothing)~~
+3. ~~Trend models: damped Holt + ARIMA vs. baselines~~
+   (did not beat the flat ones; see above). Optional pending: exogenous
+   variables declaring future assumptions (choke persists, downtime 0).
+4. ~~Validated prequential uncertainty intervals (80%/95%)~~
+5. ~~Residual anomaly detector + event-level validation and
+   lost production~~ (v1: excellent on abrupt/intermittent, weak on
+   gradual; see above).
+6. ~~Dashboard: history, 30-day forecast with intervals, anomaly
+   ranking and expected-vs-actual comparison~~
