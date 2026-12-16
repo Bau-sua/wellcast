@@ -234,8 +234,13 @@ TEXT: dict[str, dict[str, str]] = {
 def load_data(path_str: str) -> pd.DataFrame:
     path = Path(path_str)
     if not path.exists():
-        path.parent.mkdir(parents=True, exist_ok=True)
-        generate_well_history(SyntheticConfig()).to_csv(path, index=False)
+        df = generate_well_history(SyntheticConfig())
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            df.to_csv(path, index=False)
+        except OSError:
+            pass  # read-only filesystem (e.g. some deployments): use memory
+        return df
     return pd.read_csv(path, parse_dates=["date"])
 
 
