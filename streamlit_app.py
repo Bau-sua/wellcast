@@ -33,7 +33,7 @@ HORIZON_DAYS = 30
 
 TEXT: dict[str, dict[str, str]] = {
     "en": {
-        "title": "Well production forecasting",
+        "title": "WellCast — Well production forecasting",
         "caption": (
             "How much will each well produce in the next 30 days, and which "
             "wells are below their expected behaviour? Physically plausible "
@@ -130,7 +130,7 @@ TEXT: dict[str, dict[str, str]] = {
         ),
     },
     "es": {
-        "title": "Pronóstico de producción de pozos",
+        "title": "WellCast — Pronóstico de producción de pozos",
         "caption": (
             "¿Cuánto producirá cada pozo en los próximos 30 días y cuáles "
             "están por debajo de su comportamiento esperado? Datos sintéticos "
@@ -257,7 +257,7 @@ def compute_detector(path_str: str, mtime: float):
 
 def main() -> None:
     st.set_page_config(
-        page_title="frp — Well production forecasting / Pronóstico de pozos",
+        page_title="WellCast — Well production forecasting / Pronóstico de pozos",
         layout="wide",
     )
     show_spanish = st.sidebar.toggle(

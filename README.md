@@ -1,4 +1,9 @@
-# frp — Forecasting de producción de pozos y detección de anomalías
+# WellCast — Forecasting de producción de pozos y detección de anomalías
+
+**WellCast** (*well* + *forecast*): pipeline de series temporales que
+pronostica la producción de cada pozo a 30 días con intervalos calibrados y
+detecta eventos de producción anormalmente baja, validado contra anomalías
+inyectadas con ground truth.
 
 **Pregunta a responder:** ¿cuánto producirá cada pozo durante los próximos
 30 días y cuáles están produciendo por debajo de su comportamiento esperado?
